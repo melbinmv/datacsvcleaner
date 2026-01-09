@@ -196,8 +196,82 @@ def drop_empty_columns(df: pd.DataFrame) -> pd.DataFrame:
     Remove columns that contain no meaningful data.
     """
     return df.loc[:, ~df.apply(is_empty_column)]
+# ============================================================
+# Duplicates Removal
+# ============================================================
 
+def inspect_duplicates(df: pd.DataFrame, subset: list = None):
+    """
+    Combine duplicate detection and conflict highlighting.
 
+    This function:
+    - Identifies duplicate rows based on business keys (subset)
+    - Groups duplicate records together
+    - Highlights columns with conflicting values
+    - Adds a 'Conflicts' column describing mismatched fields
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Input dataframe to inspect.
+
+    subset : list, optional
+        Columns used as business keys.
+        If None, full-row duplicates are inspected.
+
+    Returns
+    -------
+    pd.DataFrame
+        DataFrame containing duplicate rows with a 'Conflicts' column.
+    """
+
+    # ------------------------------------------------------------
+    # 1. Identify all rows that belong to a duplicate group
+    # ------------------------------------------------------------
+    is_duplicate = df.duplicated(subset=subset, keep=False)
+
+    if not is_duplicate.any():
+        print("No duplicates found.")
+        return pd.DataFrame(columns=df.columns)
+
+    # ------------------------------------------------------------
+    # 2. Filter and sort duplicates for readability
+    # ------------------------------------------------------------
+    sort_cols = subset if subset else list(df.columns)
+    dupes = (
+        df[is_duplicate]
+        .copy()
+        .sort_values(by=sort_cols)
+    )
+
+    # ------------------------------------------------------------
+    # 3. Internal logic to find conflicting columns within each group
+    # ------------------------------------------------------------
+    def find_diffs(group):
+        diff_cols = [
+            col for col in group.columns
+            if group[col].nunique() > 1
+        ]
+
+        group["Conflicts"] = (
+            ", ".join(diff_cols)
+            if diff_cols
+            else "Perfect Match"
+        )
+        return group
+
+    # ------------------------------------------------------------
+    # 4. Group duplicates and apply conflict logic
+    # ------------------------------------------------------------
+    group_by_cols = subset if subset else list(df.columns)
+
+    highlighted_view = (
+        dupes
+        .groupby(group_by_cols, group_keys=False, dropna=False)
+        .apply(find_diffs)
+    )
+
+    return highlighted_view
 # ============================================================
 # Example Usage
 # ============================================================
@@ -219,3 +293,19 @@ if __name__ == "__main__":
     for col, info in cleaning_report.items():
         print(f"{col}: {info}")
 
+    # Print Duplicates
+    df_duplicates = inspect_duplicates(cleaned_df, subset=["User_Email"])
+    print(df_duplicates)
+
+    # Drop Duplicates 
+    # Standardize
+    cleaned_df['User_Email'] = cleaned_df['User_Email'].str.lower()
+
+    # Drop the duplicates
+    # keep='first' keeps the original entry and removes the 'copies'
+    df_final = cleaned_df.drop_duplicates(subset=['User_Email'], keep='first')
+
+    # 3. View the final unique rows
+    print(f"Rows before: {len(cleaned_df)}")
+    print(f"Rows after: {len(df_final)}")
+    print(df_final)
